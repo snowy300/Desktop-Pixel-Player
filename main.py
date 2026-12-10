@@ -489,6 +489,7 @@ class MainWindow(QMainWindow):
         self._shuffle_pos = -1
         self._recent = []          # два последних сыгранных трека (для границы цикла)
         self._filter = ""          # текст поиска по трекам
+        self._queries = {False: "", True: ""}   # запросы: библиотека / SC
         self._visible = []         # какие треки библиотеки показаны в списке
         # --- SoundCloud ---
         self._sc_mode = False      # список показывает результаты поиска SC
@@ -686,8 +687,15 @@ class MainWindow(QMainWindow):
 
     # ================= Список =================
     def _on_search(self, text):
-        """Поиск: в библиотеке — фильтр, в SoundCloud — запрос к API."""
-        self._filter = (text or "").strip().lower()
+        """Поиск: в библиотеке — фильтр, в SoundCloud — запрос к API.
+
+        У каждого режима свой запрос: поиск в SoundCloud не должен
+        подменять фильтр библиотеки (иначе найденное название остаётся
+        в строке поиска и прячет локальные треки).
+        """
+        raw = text or ""
+        self._queries[self._sc_mode] = raw
+        self._filter = raw.strip().lower()
         if self._sc_mode:
             self._sc_timer.stop()
             if not self._filter:
@@ -718,6 +726,13 @@ class MainWindow(QMainWindow):
         sp.search_edit.setPlaceholderText(
             "Поиск в SoundCloud…" if on else "Поиск по трекам…"
         )
+        # Возвращаем запрос, набранный именно в этом режиме. Сигналы
+        # блокируем: поле обновляем программно, повторный поиск не нужен.
+        raw = self._queries[on]
+        sp.search_edit.blockSignals(True)
+        sp.search_edit.setText(raw)
+        sp.search_edit.blockSignals(False)
+        self._filter = raw.strip().lower()
         self._sc_timer.stop()
         if on:
             if self._filter:
