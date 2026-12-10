@@ -12,6 +12,12 @@ endpoint, что и сам сайт, — api-v2.soundcloud.com — с client_id,
 
 Найденный ключ кэшируется в ~/.music_player/soundcloud_client_id;
 при 401/403 поиск автоматически обновляет ключ и повторяет запрос.
+
+Тяжёлая часть (поиск, резолв transcoding'ов, HLS, Range-загрузка,
+обложки) может выполняться Rust-расширением `pixel_core` (см. rust/).
+Оно опционально: если не собрано, работает чистая Python-реализация,
+а поведение и сигналы не меняются. Форсировать Python можно
+переменной окружения PIXEL_SC_BACKEND=python.
 """
 
 import json
@@ -27,6 +33,16 @@ import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from PySide6.QtCore import QObject, Signal
+
+# Опциональный Rust-бэкенд. Ловим Exception, а не только ImportError:
+# расширение может быть собрано под другую версию Python/ABI.
+try:
+    import pixel_core as _pixel_core
+except Exception:
+    _pixel_core = None
+
+_BACKEND = os.environ.get("PIXEL_SC_BACKEND", "auto").strip().lower()
+USE_RUST = _pixel_core is not None and _BACKEND != "python"
 
 UA_DESKTOP = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -543,9 +559,22 @@ class SoundCloud(QObject):
         self._dl_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sc-dl")
         self._gen = 0                       # поколение поиска (протухшие игнорируем)
         self._cid = None
+        # Rust-ядро: один экземпляр на клиент. Если создать не удалось —
+        # молча остаёмся на Python-реализации.
+        self._core = None
+        if USE_RUST:
+            try:
+                self._core = _pixel_core.Core(
+                    DATA_DIR, AUDIO_DIR, ART_DIR, CACHE_MAX_BYTES
+                )
+            except Exception:
+                self._core = None
 
     # ---------- client_id ----------
     def _ensure_cid(self, force=False):
+        if self._core is not None:
+            self._cid = self._core.discover_client_id(force)
+            return self._cid
         if self._cid and not force:
             return self._cid
         self._cid = discover_client_id(force=force)
@@ -580,6 +609,9 @@ class SoundCloud(QObject):
 
     def _worker_search(self, q, gen):
         try:
+            if self._core is not None:
+                self.searchDone.emit(self._core.search(q), gen)
+                return
             cid = self._ensure_cid()
             if not cid:
                 raise RuntimeError("не удалось получить ключ доступа SoundCloud")
@@ -592,11 +624,15 @@ class SoundCloud(QObject):
     # ---------- скачивание трека ----------
     def cached_path(self, track):
         """Путь к уже скачанному треку (или None)."""
+        if self._core is not None:
+            return self._core.cached_path(track.get("id"))
         return _cache_find(track.get("id"))
 
     def artwork_path(self, track):
         """Путь к скачанной обложке (или None)."""
         tid = track.get("id")
+        if self._core is not None:
+            return self._core.artwork_path(tid)
         for name in (f"{tid}.hi.jpg", f"{tid}.jpg"):   # .jpg — старый кэш
             path = os.path.join(ART_DIR, name)
             if os.path.exists(path):
@@ -618,7 +654,6 @@ class SoundCloud(QObject):
             self.downloadFailed.emit(str(e) or "не удалось скачать трек", token)
 
     def _fetch_audio(self, track, token):
-        url, kind, mime = self._resolve(track["id"])
         last = [-1]
 
         def emit_pct(pct):
@@ -626,6 +661,16 @@ class SoundCloud(QObject):
             if pct != last[0]:
                 last[0] = pct
                 self.downloadProgress.emit(pct, token)
+
+        if self._core is not None:
+            def on_progress(done, total):
+                if total:
+                    emit_pct(done * 100 / total)
+
+            path, _ext = self._core.download(track["id"], on_progress)
+            return path
+
+        url, kind, mime = self._resolve(track["id"])
 
         if kind == "hls":
             data, ext = _download_hls(
@@ -648,6 +693,8 @@ class SoundCloud(QObject):
         большинства треков, а у лицензионных — только DRM (FairPlay/
         Widevine), который без лицензионного ключа не проигрывается.
         """
+        if self._core is not None:
+            return self._core.resolve(track_id)
         cid = self._ensure_cid()
         if not cid:
             raise RuntimeError("не удалось получить ключ доступа SoundCloud")
@@ -728,6 +775,15 @@ class SoundCloud(QObject):
     def _worker_artwork(self, tid, url, gen):
         if gen != self._gen:
             return   # обложка от устаревшего поиска — не тратим сеть
+        if self._core is not None:
+            path = self._core.artwork(tid, url)
+            if path:
+                self.artworkReady.emit(str(tid), path, gen)
+            else:
+                legacy = os.path.join(ART_DIR, f"{tid}.jpg")
+                if os.path.exists(legacy):
+                    self.artworkReady.emit(str(tid), legacy, gen)
+            return
         path = os.path.join(ART_DIR, f"{tid}.hi.jpg")
         legacy = os.path.join(ART_DIR, f"{tid}.jpg")   # старый размытый кэш
         if not os.path.exists(path):

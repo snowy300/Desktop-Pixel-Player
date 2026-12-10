@@ -14,6 +14,10 @@ build/
 dist/
 *.log
 
+# Rust-ядро: артефакты cargo и maturin
+rust/target/
+rust/*.so
+
 # Local IDE / OS files
 .idea/
 .vscode/

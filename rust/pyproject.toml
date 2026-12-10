@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pixel-core"
+version = "0.1.0"
+description = "SoundCloud/HLS core for Pixel Player (optional Rust backend)"
+requires-python = ">=3.9"
+
+[tool.maturin]
+module-name = "pixel_core"

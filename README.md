@@ -114,6 +114,32 @@ discovered at runtime and cached locally — no API key or account is required.
 SoundCloud may change these endpoints at any time, which can break search or
 playback until the client is updated.
 
+## Optional Rust core
+
+The SoundCloud client can offload its heavy part to a Rust extension
+(`pixel_core`): client id discovery, track search, transcoding resolution,
+HLS and Range-based downloads, cover art. It is optional — without the
+extension the pure Python implementation is used and behaviour is identical.
+
+Build it (requires a Rust toolchain, e.g. [rustup](https://rustup.rs)):
+
+```bash
+pip install maturin
+cd rust
+maturin develop --release
+```
+
+To force the Python backend (for debugging or comparison):
+
+```bash
+PIXEL_SC_BACKEND=python python main.py
+```
+
+If you build the executable while `pixel_core` is installed in the same
+environment, PyInstaller bundles it automatically. Tests: `cargo test` in
+`rust/`, and `python -m unittest discover -s tests -v` at the repository root
+(Rust integration tests are skipped when the extension is not built).
+
 ## Licensing
 
 The project code is licensed under the MIT License (see `LICENSE`).
