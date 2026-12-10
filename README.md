@@ -4,6 +4,24 @@ A desktop music player for Windows and Linux, written in Python with PySide6
 and distributed as a single executable (no Python installation needed for end
 users).
 
+## This fork
+
+This is [snowy300](https://github.com/snowy300/Desktop-Pixel-Player)'s fork.
+It keeps the upstream Windows player and adds:
+
+- **Linux support** — MPRIS2 (`playerctl`, GNOME/KDE "now playing", media
+  keys), a PyInstaller build and an install script for `~/.local`, plus a
+  `.desktop` entry for launchers such as wofi/rofi.
+- **Optional Rust core** (`pixel_core`, PyO3) — SoundCloud search, track
+  resolution, HLS/progressive downloads with Range requests, LRU cache and
+  cover art. The Python backend stays as an automatic fallback; set
+  `PIXEL_SC_BACKEND=python` to force it.
+- **Separate search per mode** — a SoundCloud query no longer leaks into the
+  library filter when switching tabs.
+- Tested on Arch Linux with Hyprland/Wayland; the Windows path is unchanged.
+
+Branch: `linux-rust` (Linux support + Rust core + fixes).
+
 ## Features
 
 - **Local library** — add audio files, read tags and embedded cover art,
